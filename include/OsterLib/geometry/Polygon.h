@@ -22,6 +22,7 @@
 #include "OsterLib/geometry/area.h"
 #include "OsterLib/linalgebra/LinearObject.h"
 #include <cassert>
+#include <utility>
 #include "OsterLib/geometry/planar.h"
 
 namespace geometry{
@@ -34,6 +35,9 @@ namespace geometry{
         mutable bool area_defined_ = false;
         mutable bool valid_defined_ = false;
         mutable bool is_valid_ = false;
+
+        template<uint64_t D,typename DM,typename VT>
+        friend properties::Planarity<D,DM> planar(const BasicPolygon<D,DM,VT>&);
 
         template<typename OTHER_VALUE_T>
         std::optional<std::tuple<uint64_t,int8_t>> sync_and_define_direction(const BasicPolygon<DIMENSIONS,DOMAIN,OTHER_VALUE_T>& other) const{
@@ -136,79 +140,38 @@ namespace geometry{
                 (inner.template operator()<IS>(),...);
             }(std::make_index_sequence<DIMENSIONS>());
         }
-        std::vector<BasicPolygon> cut_impl(
+        std::vector<BasicPolygon> clip_impl(
             const BasicPolyline<DIMENSIONS,DOMAIN,VALUE_T>& polyline,
-            bool left_forward
+            bool left_forward,
+            bool pg_clockwise,
+            bool pl_clockwise
             ) const noexcept{
                 
             std::vector<BasicPolygon> result;
             std::vector<Intersection<DOMAIN,DIMENSIONS>> turns = exec<Intersections,DIMENSIONS>(*this,polyline);
-            print(turns);
-            std::vector<Intersection<DOMAIN,DIMENSIONS>> by_coord_turns(turns);
-            print(by_coord_turns);
             std::function<bool(const Intersection<DOMAIN,DIMENSIONS>&,
-                    const Intersection<DOMAIN,DIMENSIONS>&)> comp=
-            [&left_forward](const Intersection<DOMAIN,DIMENSIONS>& lhs,
-                        const Intersection<DOMAIN,DIMENSIONS>& rhs){
-                return lhs.first_elem_id()<rhs.first_elem_id();
-            };
-            // if(clockwise)
-            //     comp = [&left_forward](const Intersection<DOMAIN,DIMENSIONS>& lhs,
-            //             const Intersection<DOMAIN,DIMENSIONS>& rhs){
-            //         if(!left_forward){
-            //             if(std::abs(exec<Get,1>(lhs.point())-exec<Get,1>(rhs.point()))< \
-            //                 std::numeric_limits<VALUE_T>::epsilon())
-            //                 return (exec<Get,0>(lhs.point())<exec<Get,0>(rhs.point()));
-            //             else return exec<Get,1>(lhs.point())<exec<Get,1>(rhs.point());
-            //         }
-            //         else{
-            //             if(std::abs(exec<Get,1>(lhs.point())-exec<Get,1>(rhs.point()))< \
-            //                 std::numeric_limits<VALUE_T>::epsilon())
-            //                 return (exec<Get,0>(lhs.point())>exec<Get,0>(rhs.point()));
-            //             else return exec<Get,1>(lhs.point())>exec<Get,1>(rhs.point());
-            //         }
-            //     };
-            // else{
-            //     comp = [&left_forward](const Intersection<DOMAIN,DIMENSIONS>& lhs,
-            //                     const Intersection<DOMAIN,DIMENSIONS>& rhs){
-            //         if(!left_forward){
-            //             if(std::abs(exec<Get,1>(lhs.point())-exec<Get,1>(rhs.point()))< \
-            //                 std::numeric_limits<VALUE_T>::epsilon())
-            //                 return (exec<Get,0>(lhs.point())>exec<Get,0>(rhs.point()));
-            //             else return exec<Get,1>(lhs.point())>exec<Get,1>(rhs.point());
-            //         }
-            //         else{
-            //             if(std::abs(exec<Get,1>(lhs.point())-exec<Get,1>(rhs.point()))< \
-            //                 std::numeric_limits<VALUE_T>::epsilon())
-            //                 return (exec<Get,0>(lhs.point())<exec<Get,0>(rhs.point()));
-            //             else return exec<Get,1>(lhs.point())<exec<Get,1>(rhs.point());
-            //         }
-            //     };
-            // }
-            std::sort(by_coord_turns.begin(),by_coord_turns.end(),comp);
+                    const Intersection<DOMAIN,DIMENSIONS>&)> comp;
             std::vector<std::vector<uint64_t>> pgs_turns;
             std::vector<std::vector<uint64_t>> pgs_turns_in_process;
             pgs_turns_in_process.reserve(5);
-            int8_t inc = 1;//increment<CLOCKWISE>(polyline[first],polyline[second],left_forward);
-            int8_t point_id = 1;
-            // if(!left_forward)
-            //     point_id = 1;
-            // else
-            //     point_id = 0;
-            print(by_coord_turns);
+            print(turns);
+            int8_t inc = 1;
+            print(turns);
             for(uint64_t first = 0, second=first+1;first<turns.size();
                 first+=2,second+=2)
             {
-                uint64_t turn_id_1 = define_turn_id(turns,by_coord_turns[first]);
-                uint64_t turn_id_2 = define_turn_id(turns,by_coord_turns[second]);
+                print(turns[first]);
+                print(turns[second]);
+                uint64_t turn_id_1 = define_turn_id(turns,turns[first]);
+                uint64_t turn_id_2 = define_turn_id(turns,turns[second]);
                 const Intersection<DOMAIN,DIMENSIONS>& turn_1 = turns[turn_id_1];
                 const Intersection<DOMAIN,DIMENSIONS>& turn_2 = turns[turn_id_2];
                 if((turn_id_2+inc+turns.size())%turns.size()==turn_id_1){
                     std::cout<<"new polygon detected"<<std::endl;
                     pgs_turns.emplace_back().push_back(turn_id_1);
                     pgs_turns.back().push_back(turn_id_2);
-                    print(turn_1.point(),"inserted openning point");
-                    print(turn_2.point(),"inserted closing point");
+                    print(turn_1.point(),"inserted openning point",true);
+                    print(turn_2.point(),"inserted closing point",true);
                     std::cout<<"polygon completed"<<std::endl;
                 }
                 else if(!pgs_turns_in_process.empty() && !pgs_turns_in_process.back().empty()){
@@ -217,31 +180,31 @@ namespace geometry{
                         pgs_turns.emplace_back(pgs_turns_in_process.back());
                         pgs_turns.back().push_back(turn_id_1);
                         pgs_turns.back().push_back(turn_id_2);
-                        print(turn_1.point(),"inserted openning point");
-                        print(turn_2.point(),"inserted closing point");
+                        print(turn_1.point(),"inserted openning point",true);
+                        print(turn_2.point(),"inserted closing point",true);
                         pgs_turns_in_process.pop_back();
                         std::cout<<"polygon completed"<<std::endl;
                     }
                     else if( pgs_turns_in_process.back().back()==(turn_id_1-1+turns.size())%turns.size()){
                         pgs_turns_in_process.back().push_back(turn_id_1);
                         pgs_turns_in_process.back().push_back(turn_id_2);
-                        print(turn_1.point(),"inserted openning point");
-                        print(turn_2.point(),"inserted closing point");
+                        print(turn_1.point(),"inserted openning point",true);
+                        print(turn_2.point(),"inserted closing point",true);
                     }
                     else{
                         std::cout<<"new polygon detected"<<std::endl;
                         pgs_turns_in_process.emplace_back().push_back(turn_id_1);
                         pgs_turns_in_process.back().push_back(turn_id_2);
-                        print(turn_1.point(),"inserted openning point");
-                        print(turn_2.point(),"inserted closing point");
+                        print(turn_1.point(),"inserted openning point",true);
+                        print(turn_2.point(),"inserted closing point",true);
                     }
                 }
                 else{
                     std::cout<<"new polygon detected"<<std::endl;
                     pgs_turns_in_process.emplace_back().push_back(turn_id_1);
                     pgs_turns_in_process.back().push_back(turn_id_2);
-                    print(turn_1.point(),"inserted openning point");
-                    print(turn_2.point(),"inserted closing point");
+                    print(turn_1.point(),"inserted openning point",true);
+                    print(turn_2.point(),"inserted closing point",true);
                 }
                 //искать пары и записывать для каждого полигона
                 //затем линейно пройтись first до second по вершинам сегментов и составить последовательно полигоны
@@ -259,10 +222,10 @@ namespace geometry{
                     else{
                         print(turns[pg_turns[i]].point(),"inserted vertice");
                         new_pg.append(turns[pg_turns[i]].point());
-                        uint64_t this_seg = (turns[pg_turns[i]].first_elem_id()+point_id)%number_vertices();
+                        uint64_t this_seg = (turns[pg_turns[i]].first_elem_id()+1)%number_vertices();
                         uint64_t next_i = (i+1+pg_turns.size())%pg_turns.size();
                         uint64_t next_seg = (turns[pg_turns[next_i]].\
-                                first_elem_id()+point_id)%number_vertices();
+                                first_elem_id()+1)%number_vertices();
                         for(uint64_t j = this_seg;
                             j!=next_seg;
                             j=(j+inc+this->number_vertices())%this->number_vertices())
@@ -316,12 +279,14 @@ namespace geometry{
             }(std::make_index_sequence<DIMENSIONS>());
         }
         uint64_t define_turn_id(
-            const std::vector<Intersection<DOMAIN,2>>& turns,
-            const Intersection<DOMAIN,2>& ti) const noexcept{
+            const std::vector<Intersection<DOMAIN,DIMENSIONS>>& turns,
+            const Intersection<DOMAIN,DIMENSIONS>& ti) const noexcept{
             uint64_t result = std::lower_bound(turns.begin(),turns.end(),ti,
-                [](const Intersection<DOMAIN,2>& t,const Intersection<DOMAIN,2>& turn)
-            {
-                return t.first_elem_id()<turn.first_elem_id();
+                [](const Intersection<DOMAIN,DIMENSIONS>& t,const Intersection<DOMAIN,DIMENSIONS>& turn)
+            {   
+                return t.first_elem_id() < turn.first_elem_id() ||
+                    (t.first_elem_id() == turn.first_elem_id() &&
+                        t.second_elem_id() < turn.second_elem_id());
             }) - turns.begin();
             return result;
         }
@@ -456,7 +421,7 @@ namespace geometry{
                 }
             }
         }
-        void append(Point<Euclid,2> coord) noexcept{
+        void append(Point<Euclid,DIMENSIONS> coord) noexcept{
             if(!vertices().empty()){
                 if(vertices().back()!=coord &&
                     vertices().front()!=coord)
@@ -504,12 +469,12 @@ namespace geometry{
             return polyline_.vertices();
         }
 
-        bool point_inside(const Point<Euclid,2>& point,
+        bool point_inside(const Point<Euclid,DIMENSIONS>& point,
                 uint32_t max_threads = std::thread::hardware_concurrency()) const noexcept;
         std::vector<BasicPolygon> intersection(const BasicPolygon& other) const noexcept;
 
-        bool is_plane() const{
-            return exec<Planar>(*this);
+        properties::Planarity<DIMENSIONS,DOMAIN> is_planar() const{
+            return exec<Planar,DIMENSIONS>(*this);
         }
 
         template<typename OTHER_VALUE_T>
@@ -535,38 +500,11 @@ namespace geometry{
             bool left_forward
             ) const noexcept
         {
-            std::vector<BasicPolygon<DIMENSIONS,DOMAIN,VALUE_T>> result;
-            //firstly define the coplanarity of Line and Polygon
-            //if planar - define the increment for Polygon
-            if constexpr(DIMENSIONS==2 && OTHER_DIMENSIONS==2){
-                return cut_impl(polyline,left_forward);
-                // const geometry::Point<DOMAIN,DIMENSIONS,VALUE_T>& first = polyline.first();
-                // const geometry::Point<DOMAIN,DIMENSIONS,VALUE_T>& second = polyline.second();
-                // bool dy_positive = first.template get<1>()<second.template get<1>();
-                // bool dy_zero = first.template get<1>()==second.template get<1>();
-                // bool dx_positive = first.template get<0>()<second.template get<0>();
-                // bool dx_zero = first.template get<0>()==second.template get<0>();
-                // Line<2,DOMAIN,VALUE_T> seg;
-                // if(dy_positive)
-                //     seg = Line(first,second);
-                // else{
-                //     if(dy_zero && dx_positive)
-                //         seg = Line(make_point<DOMAIN>(first.template get<0>(),first.template get<1>()),make_point<DOMAIN>(second.template get<0>(),second.template get<1>()));
-                //     else{
-                //         seg = Line(make_point<DOMAIN>(second.template get<0>(),second.template get<1>()),
-                //             make_point<DOMAIN>(first.template get<0>(),first.template get<1>()));
-                //         left_forward = !left_forward;
-                //     }   
-                // }
-                // return cut_impl(seg,left_forward);
-            }
-            else{
-                if(!polyline.is_planar() || !is_plane())
-                    return {*this};
-                else{
-                    return cut_impl(polyline,left_forward);
-                }
-            }
+            auto pg_planarity = is_planar();
+            auto pl_planarity = is_planar();
+            if(pg_planarity.wise()!=0 && pl_planarity.wise()!=0)
+                return clip_impl(polyline,left_forward,pg_planarity.clockwise(),pl_planarity.clockwise());
+            else return {*this};
         }
         template<typename OTHER_VALUE_T>
         bool equivalent(const BasicPolygon<DIMENSIONS,DOMAIN,OTHER_VALUE_T>& other,bool multithread) const noexcept{
@@ -605,11 +543,11 @@ namespace geometry{
     };
 
     template<uint64_t DIMENSIONS,typename DOMAIN,typename VALUE_T1,typename VALUE_T2>
-    std::vector<Intersection<Euclid,2>> intersections(
-            const BasicPolygon<DIMENSIONS,DOMAIN,VALUE_T1> pg, 
+    std::vector<Intersection<Euclid,DIMENSIONS>> intersections(
+            const BasicPolygon<DIMENSIONS,DOMAIN,VALUE_T1>& pg, 
             const Line<DIMENSIONS,DOMAIN,VALUE_T2>& cut_line)
     {
-        std::vector<Intersection<Euclid,2>> result;
+        std::vector<Intersection<Euclid,DIMENSIONS>> result;
         for(uint64_t i = 0;i<pg.number_vertices();++i){
             auto& first = pg.vertices()[i];
             auto& second = pg.vertices()[(i+1)%pg.number_vertices()];
@@ -617,7 +555,7 @@ namespace geometry{
                 cut_line.first(),cut_line.second())){
                 if(auto found = cut_line.intersection(Line(first.lon_,first.lat_,second.lon_,second.lat_));
                     found.has_value()){
-                    Point<Euclid,2> coord{found.value().first,found.value().second};
+                    Point<Euclid,DIMENSIONS> coord{found.value().first,found.value().second};
                     if(!result.empty()){
                         if(result.back().point()!=coord && result.front().point()!=coord)
                             result.push_back(Intersection(coord,i,0));
@@ -630,9 +568,9 @@ namespace geometry{
             else continue;
         }
         std::sort(result.begin(),result.end(),
-            [](const Intersection<DOMAIN,2>& lhs,const Intersection<DOMAIN,2>& rhs)
+            [](const Intersection<DOMAIN,DIMENSIONS>& lhs,const Intersection<DOMAIN,DIMENSIONS>& rhs)
         {
-            return lhs.first_elem_id()<rhs.first_elem_id();
+            return lhs.first_elem_id() < rhs.first_elem_id();
         });
         return result;
     }
@@ -640,7 +578,7 @@ namespace geometry{
         typename VALUE_T1,typename VALUE_T2>
     std::vector<Intersection<Euclid,
         osterlib::Max<PG_DIMENSIONS,PL_DIMENSIONS>::value>> intersections(
-        const BasicPolygon<PG_DIMENSIONS,Euclid,VALUE_T1> pg,
+        const BasicPolygon<PG_DIMENSIONS,Euclid,VALUE_T1>& pg,
         const BasicPolyline<PL_DIMENSIONS,Euclid,VALUE_T2>& cut_polyline)
     {
         constexpr std::size_t intersections_dim = 
@@ -654,20 +592,40 @@ namespace geometry{
                 intersection<found.size();
                 ++intersection)
             {
-                if(!result.empty()){
-                    if(result.back().point()!=found[intersection].point() && 
-                        result.front().point()!=found[intersection].point())
-                        result.push_back(found[intersection]);
-                    else continue;
-                }
-                else result.push_back(found[intersection]);
+                found[intersection].second_elem_id(found[intersection].first_elem_id());
+                found[intersection].first_elem_id(i);
+                print(found);
+                result.push_back(found[intersection]);
+                // if(!result.empty()){
+                //     if(result.back().point()!=found[intersection].point() && 
+                //         result.front().point()!=found[intersection].point())
+                //         result.push_back(found[intersection]);
+                //     else continue;
+                // }
+                // else result.push_back(found[intersection]);
             }
         }
         std::sort(result.begin(),result.end(),
-            [](const Intersection<Euclid,intersections_dim>& lhs,
+            [&](const Intersection<Euclid,intersections_dim>& lhs,
                     const Intersection<Euclid,intersections_dim>& rhs)
         {
-            return lhs.first_elem_id()<rhs.first_elem_id();
+            auto seg_beg1 = linalgebra::as_vector(cut_polyline.vertices()[lhs.second_elem_id()].data());
+            auto seg_beg2 = linalgebra::as_vector(cut_polyline.vertices()[rhs.second_elem_id()].data());
+            auto seg_end1 = linalgebra::as_vector(cut_polyline.vertices()[lhs.second_elem_id()+1].data());
+            auto seg_end2 = linalgebra::as_vector(cut_polyline.vertices()[rhs.second_elem_id()+1].data());
+            auto seg_dir1 = linalgebra::Sub()(seg_end1,seg_beg1);
+            auto seg_dir2 = linalgebra::Sub()(seg_end2,seg_beg2);
+            auto t1 = linalgebra::InnerProduct()(
+                linalgebra::Sub()(linalgebra::as_vector(lhs.point().data()),seg_beg1),seg_dir1)/
+                    linalgebra::InnerProduct()(seg_dir1,seg_dir1);
+            auto t2 = linalgebra::InnerProduct()(
+                linalgebra::Sub()(linalgebra::as_vector(rhs.point().data()),seg_beg2),seg_dir2)/
+                    linalgebra::InnerProduct()(seg_dir2,seg_dir2);
+            if(lhs.second_elem_id() != rhs.second_elem_id())
+                return lhs.second_elem_id() < rhs.second_elem_id();
+            if(t1 != t2)
+                return t1 < t2;
+            return lhs.first_elem_id() < rhs.first_elem_id();
         });
         return result;
     }
@@ -685,17 +643,6 @@ namespace geometry{
         return result/2.;
     }
 
-    template<typename VALUE_T>
-    void print(const BasicPolygon<2,Euclid,VALUE_T>& pg){
-        std::cout<<"outer: ";
-        if(!pg.vertices().empty()){
-            for(auto& vertice:pg.vertices())
-                print(vertice);
-        }
-        else std::cout<<"NaN";
-        std::cout<<std::endl;
-    }
-
     template<uint64_t DIMENSIONS,typename DOMAIN,typename VALUE_T= long double>
     using Polygon = BasicPolygon<DIMENSIONS,DOMAIN,VALUE_T>;
 
@@ -709,33 +656,8 @@ namespace geometry{
 #include "OsterLib/linalgebra/Strategy.h"
 namespace geometry{
     template<uint64_t DIM,typename DOMAIN,typename VALUE_T>
-    bool planar(const BasicPolygon<DIM,DOMAIN,VALUE_T>& pg){
-        if constexpr(DIM==2)
-            return true;
-        else {
-            if constexpr (std::is_same_v<DOMAIN,Euclid>){
-                if(pg.number_vertices()<4)
-                    return true;
-                //@todo
-                //reinterpret get<1> as linalgebra[1] by view
-                linalgebra::Vector<DIM,true,VALUE_T> v1(
-                    linalgebra::as_vector(pg.vertices()[0].data()));
-                linalgebra::Vector<DIM,true,VALUE_T> v2(
-                    linalgebra::as_vector(pg.vertices()[1].data()));
-                auto normal = linalgebra::OuterProduct()(v1,v2);
-                for(uint64_t i=2;pg.number_vertices();++i){
-                        linalgebra::Vector<DIM,true,VALUE_T> vector(
-                            linalgebra::as_vector(pg.vertices()[i].data()));
-                    if(linalgebra::InnerProduct()(normal,vector)!=0)
-                        return false;
-                }
-                return true;
-            }
-            else{
-                static_assert(false);
-                return false;
-            }
-        }
+    properties::Planarity<DIM,DOMAIN> planar(const BasicPolygon<DIM,DOMAIN,VALUE_T>& pg){
+        return planar(pg.polyline_);
     }
     template<std::size_t DIM1,std::size_t DIM2,
         typename VALUE_T1,typename VALUE_T2,typename DOMAIN>

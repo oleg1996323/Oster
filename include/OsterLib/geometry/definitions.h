@@ -11,6 +11,18 @@
 #define MAX_ALLOWABLE_DIMENSIONS_STR(MAX) "Overflow maximum allowed dimensions " STRINGIFY(MAX)
 
 namespace geometry{
+    template<uint64_t DIMENSIONS,typename DOMAIN,typename VALUE_T>
+    class BasicPoint;
+
+    template<typename DOMAIN,uint64_t DIMENSIONS=2>
+    class Intersection;
+
+    template<uint64_t DIMENSIONS,typename DOMAIN,typename VALUE_T>
+    class BasicPolyline;
+
+    template<uint64_t DIMENSIONS,typename DOMAIN,typename VALUE_T>
+    class BasicPolygon;
+
     template<template<uint64_t, 
     typename...> typename F, uint64_t D, typename... ARGS>
     auto exec(ARGS&&... args)
@@ -18,6 +30,15 @@ namespace geometry{
         -> decltype(F<D>{}(std::forward<ARGS>(args)...))
     {
         return F<D>{}(std::forward<ARGS>(args)...);
+    }
+
+    template<template<uint64_t, 
+    typename...> typename F, uint64_t D, typename... ARGS>
+    auto exec(const ARGS&... args)
+        noexcept(noexcept(F<D>{}(args...)))
+        -> decltype(F<D>{}(args...))
+    {
+        return F<D>{}(args...);
     }
 
     template<uint64_t DIMENSION,typename POINT_T>

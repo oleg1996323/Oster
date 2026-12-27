@@ -21,8 +21,15 @@ namespace linalgebra{
         friend Vector<D,true,VT>
             as_vector(std::array<VT,D>& data);
         template<std::size_t D,typename VT>
-        friend Vector<D,true,VT> 
+        friend Vector<D,true,const VT> 
             as_vector(const std::array<VT,D>& data);
+        
+        template<std::size_t D,typename VT>
+        friend Vector<D,true,VT>
+            as_vector(VT* data);
+        template<std::size_t D,typename VT>
+        friend Vector<D,true,const VT> 
+            as_vector(const VT* data);
         private:
         template<std::size_t... IDS>
         static std::size_t compute_offset(std::integer_sequence<std::size_t,IDS...>) noexcept {
@@ -252,17 +259,26 @@ namespace linalgebra{
         template<bool OTHER_VIEW,typename OTHER_VALUE_T>
         LinearObject& assign_values(const LinearObject<OTHER_VIEW,OTHER_VALUE_T,RANKS...>& other)
         {
+            using cmn_value_t = std::common_type_t<VALUE_T,OTHER_VALUE_T>;
             if((void*)&other!=(void*)this){
                 using val_t = typename base::value_t;
-                val_t* d_beg = nullptr;
-                if constexpr(VIEW)
-                    d_beg = data_;
-                else d_beg = data_.data();
-                if constexpr(OTHER_VIEW){
-                    if(other.data_!=d_beg)
-                        std::copy_n(other.data_,base::total_,d_beg);
+                using od_val_t = OTHER_VALUE_T;
+                if((void*)other.data()!=(void*)data()){
+                    if constexpr (std::is_floating_point_v<cmn_value_t>){
+                        cmn_value_t s = 0;
+                        for(std::size_t i = 0; i < total(); ++i)
+                            s = std::max(s, std::abs(other.data_[i]));
+                        VALUE_T eps = s * static_cast<VALUE_T>(std::max({1ul,RANKS...}))
+                            * std::numeric_limits<VALUE_T>::epsilon();
+                        for(std::size_t i=0;i<total();++i){
+                            if(std::abs(other.data_[i])<=eps)
+                                data_[i] = 0;
+                            else data_[i] = other.data_[i];
+                        }
+                    }
+                    else std::copy_n(other.data(),base::total_,data());
                 }
-                else std::copy_n(other.data_.begin(),base::total_,d_beg);
+                return *this;
             }
             return *this;
         }
@@ -397,12 +413,30 @@ namespace linalgebra{
 
     template<std::size_t DIM,typename VALUE_T>
     Vector<DIM,true,VALUE_T> as_vector(std::array<VALUE_T,DIM>& data){
-        return Vector<DIM,true,VALUE_T>().data_ = data.data();
+        Vector<DIM,true,VALUE_T> result;
+        result.data_ = data.data();
+        return result;
+    }
+
+    template<std::size_t DIM,typename VALUE_T>
+    Vector<DIM,true,const VALUE_T> as_vector(const std::array<VALUE_T,DIM>& data){
+        Vector<DIM,true,const VALUE_T> result;
+        result.data_ = data.data();
+        return result;
     }
 
     template<std::size_t DIM,typename VALUE_T>
     Vector<DIM,true,VALUE_T> as_vector(VALUE_T* data){
-        return Vector<DIM,true,VALUE_T>().data_ = data;
+        Vector<DIM,true,VALUE_T> result;
+        result.data_ = data;
+        return result;
+    }
+
+    template<std::size_t DIM,typename VALUE_T>
+    Vector<DIM,true,const VALUE_T> as_vector(const VALUE_T* data){
+        Vector<DIM,true,const VALUE_T> result;
+        result.data_ = data;
+        return result;
     }
 }
 

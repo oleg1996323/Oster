@@ -155,7 +155,7 @@ public:
         vertices_.erase(vertices_.begin()+erased_id);
         length_defined_ = false;
     }
-    bool is_planar() const{
+    properties::Planarity<DIMENSIONS,DOMAIN> is_planar() const{
         return exec<Planar,DIMENSIONS>(*this);
     }
     size_t number_vertices() const noexcept{
@@ -173,27 +173,7 @@ public:
 template<uint64_t DIMENSIONS,typename DOMAIN,typename VALUE_T = long double>
 using Polyline = BasicPolyline<DIMENSIONS,DOMAIN,VALUE_T>;
 
-template<uint64_t DIMENSIONS,typename DOMAIN,typename VALUE_T>
-void print(const Polyline<DIMENSIONS,DOMAIN,VALUE_T>& pg);
-template<uint64_t DIMENSIONS,typename DOMAIN,typename VALUE_T>
-void print(const std::vector<BasicPolyline<DIMENSIONS,DOMAIN,VALUE_T>>& pg);
 
-template<uint64_t DIMENSIONS,typename DOMAIN,typename VALUE_T>
-void print(const BasicPolyline<DIMENSIONS,DOMAIN,VALUE_T>& pl){
-    std::cout<<'[';
-    for(uint64_t first=0,second=1;first<pl.number_segments();++first,++second){
-        std::cout<<"(";print(pl.vertices().at(first));std::cout<<",";print(pl.vertices().at(second));std::cout<<")";
-        if(second<pl.number_segments())
-            std::cout<<",";
-    }
-    std::cout<<"]"<<std::endl;
-}
-
-template<uint64_t DIMENSIONS,typename DOMAIN,typename VALUE_T>
-void print(const std::vector<BasicPolyline<DIMENSIONS,DOMAIN,VALUE_T>>& pls){
-    for(const BasicPolyline<DIMENSIONS,DOMAIN,VALUE_T>& pl:pls)
-        print(pl);
-}
 }
 #include "equivalent.h"
 #include "cut.h"
@@ -414,6 +394,7 @@ namespace geometry{
         std::vector<Intersection<DOMAIN,intersections_dim>> result;
         if(line.first()==line.second() || pl.number_segments()==0)
             return {};
+        
         for(uint64_t i = 0;i<pl.number_segments();++i){
             BasicLine<intersections_dim,DOMAIN,max_prec_t> current_line(
                 pl.vertices().at(i),
@@ -424,11 +405,14 @@ namespace geometry{
                 Point<DOMAIN,intersections_dim> point({found.front().point().template get<0>(),
                         found.front().point().template get<1>()});
                 if(!result.empty()){
-                    if(result.back().point()!=point)
-                        result.push_back(Intersection(point,i,0));
+                    if(result.back().point()!=point){
+                        result.push_back(Intersection(point,i,0,current_line,line));
+                    }
                     else continue;
                 }
-                else result.push_back(Intersection(point,i,0));
+                else{
+                    result.push_back(Intersection(point,i,0,current_line,line));
+                }
             }
             else continue;
         }
@@ -436,53 +420,57 @@ namespace geometry{
             [](const Intersection<DOMAIN,intersections_dim>& lhs,
                 const Intersection<DOMAIN,intersections_dim>& rhs)
         {
-            return lhs.first_elem_id()<rhs.first_elem_id();
+            if(lhs.second_elem_id() != rhs.second_elem_id())
+                return lhs.second_elem_id() < rhs.second_elem_id();
+            if(lhs.second_ratio() != rhs.second_ratio())
+                return lhs.second_ratio() < rhs.second_ratio();
+            return lhs.first_elem_id() < rhs.first_elem_id();
         });
         return result;
     }
 
-    template<typename VALUE1_T, typename VALUE2_T,typename DOMAIN>
-    std::vector<Intersection<DOMAIN,2>> intersections(
-        const BasicPolyline<2,DOMAIN,VALUE1_T>& pl1,
-        const BasicPolyline<2,DOMAIN,VALUE2_T>& pl2)
+    template<uint64_t DIM1, uint64_t DIM2,typename VALUE1_T, typename VALUE2_T,typename DOMAIN>
+    std::vector<Intersection<DOMAIN,osterlib::Max<DIM1,DIM2>::value>> intersections(
+        const BasicPolyline<DIM1,DOMAIN,VALUE1_T>& pl1,
+        const BasicPolyline<DIM2,DOMAIN,VALUE2_T>& pl2)
     {
         using value_result_t = std::common_type_t<VALUE1_T,VALUE2_T>;
+        using dim_result = osterlib::Max<DIM1,DIM2>::value;
         using max_prec_t = std::common_type_t<value_result_t,long double>;
-        std::vector<Intersection<DOMAIN,2>> result;
+        std::vector<Intersection<DOMAIN,dim_result>> result;
         if(pl2.vertices().empty() || pl1.vertices().empty())
             return {};
         for(uint64_t i = 0;i<pl1.number_segments();++i){
-            BasicLine<2,DOMAIN,max_prec_t> l1(
+            BasicLine<DIM1,DOMAIN,max_prec_t> l1(
                         pl1.vertices().at(i),
                         pl1.vertices().at(i+1));
             for(uint64_t j = 0;j<pl2.number_segments();++j){
-                BasicLine<2,DOMAIN,max_prec_t> l2(
+                BasicLine<DIM2,DOMAIN,max_prec_t> l2(
                         pl2.vertices().at(j),
                         pl2.vertices().at(j+1));
-                if(exec<Intersects,2>(l1,l2))
-                {
-                    if(auto found = exec<Intersections,2>(l1,l2);
-                        !found.empty()){
-                        BasicPoint<2,DOMAIN,max_prec_t> point(found.front().point());
-                        if(!result.empty()){
-                            if(result.back().point()!=point && result.front().point()!=point)
-                                result.push_back(Intersection<DOMAIN,2>(point,i,j));
-                            else continue;
-                        }
-                        else result.push_back(Intersection<DOMAIN,2>(point,i,j));
+                if(auto found = exec<Intersections,dim_result>(l1,l2);
+                    !found.empty()){
+                    BasicPoint<dim_result,DOMAIN,max_prec_t> point(found.front().point());
+                    if(!result.empty()){
+                        //may contain a lot of intersections in different geometries
+                        if(result.back().point()!=point && result.front().point()!=point)
+                            result.push_back(Intersection<DOMAIN,dim_result>(point,i,j));
+                        else continue;
                     }
-                    else continue;
+                    else result.push_back(Intersection<DOMAIN,dim_result>(point,i,j));
                 }
                 else continue;
             }
-            
         }
         std::sort(result.begin(),result.end(),
-            [](const Intersection<DOMAIN,2>& lhs,const Intersection<DOMAIN,2>& rhs)
+            [](const Intersection<DOMAIN,dim_result>& lhs,
+                    const Intersection<DOMAIN,dim_result>& rhs)
         {
-            if(lhs.first_elem_id()==rhs.first_elem_id())
-                return lhs.second_elem_id()<rhs.second_elem_id();
-            else return lhs.first_elem_id()<rhs.first_elem_id();
+            if(lhs.second_elem_id() != rhs.second_elem_id())
+                return lhs.second_elem_id() < rhs.second_elem_id();
+            if(lhs.second_ratio() != rhs.second_ratio())
+                return lhs.second_ratio() < rhs.second_ratio();
+            return lhs.first_elem_id() < rhs.first_elem_id();
         });
         return result;
     }
@@ -504,27 +492,113 @@ namespace geometry{
 
 namespace geometry{
     template<uint64_t DIM,typename DOMAIN,typename VALUE_T>
-    bool planar(const BasicPolyline<DIM,DOMAIN,VALUE_T>& pl){
-        if constexpr(DIM==2)
-            return true;
+    properties::Planarity<DIM,DOMAIN> planar(const BasicPolyline<DIM,DOMAIN,VALUE_T>& pl){
+        using return_t = properties::Planarity<DIM,DOMAIN>;
+        using calc_t = std::conditional_t<std::is_floating_point_v<VALUE_T>,
+                VALUE_T, long double>;
+        if(pl.number_vertices()<3)
+            return return_t::degenerate();
+        if constexpr(DIM==2){
+            calc_t wise_value = 0;
+            calc_t max_x = 0,max_y = 0;
+            calc_t x0 = (calc_t)exec<Get,0>(pl.vertices()[0]);
+            calc_t y0 = (calc_t)exec<Get,1>(pl.vertices()[0]);
+            for(uint64_t i=0;i<pl.number_vertices();++i){
+                calc_t dx = (calc_t)exec<Get,0>(pl.vertices()[i]) - x0;
+                calc_t dy = (calc_t)exec<Get,1>(pl.vertices()[i]) - y0;
+                max_x = std::max(max_x,std::abs(dx));
+                max_y = std::max(max_y,std::abs(dy));
+                calc_t dxn = (calc_t)exec<Get,0>(pl.vertices()[(i+1)%pl.number_vertices()]) - x0;
+                calc_t dyn = (calc_t)exec<Get,1>(pl.vertices()[(i+1)%pl.number_vertices()]) - y0;
+                wise_value+=dx*dyn-dxn*dy;
+            }
+            return return_t::from_wise(wise_value,std::max(max_x,calc_t(1))*
+                        std::max(max_y,calc_t(1))*(calc_t)pl.number_vertices()*
+                        std::numeric_limits<calc_t>::epsilon());
+        }
         else {
-            if constexpr (std::is_same_v<DOMAIN,Euclid>){
-                if(pl.number_vertices()<4)
-                    return true;
-                //@todo
-                //reinterpret get<1> as linalgebra[1] by view
-                for(uint64_t i=0;pl.number_vertices();++i){
-                        linalgebra::Vector<DIM,true,VALUE_T> v1(
-                            linalgebra::as_vector(pl.vertices()[i].data()));
-                        linalgebra::Vector<DIM,true,VALUE_T> v2(
-                            linalgebra::as_vector(pl.vertices()[(i+1)%pl.number_vertices()].data()));
+            //@todo
+            //reinterpret get<1> as linalgebra[1] by view
+            linalgebra::Vector<DIM,true,VALUE_T> e1{};
+            linalgebra::Vector<DIM,true,VALUE_T> e2{};
+            linalgebra::Vector<DIM,true,VALUE_T> p0 = 
+                linalgebra::as_vector(pl.vertices()[0].data());
+            {
+                uint64_t p1_id = 1;
+                for(;p1_id<pl.number_vertices();++p1_id){
+                    if(pl.vertices()[0]!=
+                        pl.vertices()[p1_id])
+                        break;
+                    else continue;
                 }
-                return false;
+                if(p1_id==pl.number_vertices())
+                    return return_t::degenerate();
+                e1 = linalgebra::Sub()(
+                    linalgebra::as_vector(pl.vertices()[p1_id].data()),
+                    p0);
+                BasicStraight<DIM,DOMAIN,VALUE_T> straight;
+                straight.basis(e1);
+                straight.origin(p0);
+                bool found = false;
+                uint64_t i = p1_id+1;
+                for(;i<pl.number_vertices();++i){
+                    if(!point_on_straight(straight,pl.vertices()[i])){
+                        found = true;
+                        break;
+                    }
+                    else continue;
+                }
+                if(!found)
+                    return return_t::degenerate();
+                else e2 = linalgebra::Sub()(
+                    linalgebra::as_vector(pl.vertices()[i].data()),
+                    p0);
             }
-            else{
-                static_assert(false);
-                return false;
+            auto gram11 = (calc_t)linalgebra::InnerProduct()(e1, e1);
+            auto gram12 = (calc_t)linalgebra::InnerProduct()(e1, e2);
+            auto gram22 = (calc_t)linalgebra::InnerProduct()(e2, e2);
+            calc_t max_gram = std::max({gram11,std::abs(gram12),gram22});
+            calc_t det_gram = gram11 * gram22 - gram12 * gram12;
+            calc_t wise_value = 0;
+            auto alpha_beta = [&](const auto& p){
+                auto u  = linalgebra::Sub()(p, p0);
+                calc_t r1 = (calc_t)linalgebra::InnerProduct()(e1, u);
+                calc_t r2 = (calc_t)linalgebra::InnerProduct()(e2, u);
+                calc_t alpha = (r1 * gram22 - r2 * gram12) / det_gram;
+                calc_t beta  = (gram11 * r2 - gram12 * r1) / det_gram;
+                return std::make_pair(alpha,beta);
+            };
+            calc_t max_alpha = 0;
+            calc_t max_beta = 0;
+            for(uint64_t i=0;i<pl.number_vertices();++i){
+                auto point = linalgebra::as_vector<DIM,true,VALUE_T>(
+                            pl.vertices()[i].data());
+                if(i>2){
+                    auto p_p0 = linalgebra::Sub()(point,p0);
+                    calc_t point_gram_1p = (calc_t)linalgebra::InnerProduct()(e1, p_p0);
+                    calc_t point_gram_2p = (calc_t)linalgebra::InnerProduct()(e2, p_p0);
+                    calc_t point_gram_pp = (calc_t)linalgebra::InnerProduct()(p_p0, p_p0);
+                    calc_t det_3gram = gram11*(gram22*point_gram_pp-point_gram_2p*point_gram_2p) -
+                        gram12*(gram12*point_gram_pp-point_gram_2p*point_gram_1p)+
+                        point_gram_1p*(gram12*point_gram_2p-gram22*point_gram_1p);
+                    auto loc_max = std::max({max_gram,point_gram_1p,point_gram_2p,point_gram_pp,calc_t(1)});
+                    if(std::abs(det_3gram) > std::numeric_limits<calc_t>::epsilon()
+                                *loc_max*loc_max*loc_max)
+                        return return_t::not_planar();
+                }
+                auto next_point = linalgebra::as_vector<DIM,true,VALUE_T>(
+                            pl.vertices()[(i+1)%pl.number_vertices()].data());
+                auto ab1 = alpha_beta(point);
+                max_alpha = std::max(std::abs(ab1.first),max_alpha);
+                max_beta = std::max(std::abs(ab1.second),max_beta);
+                auto ab2 = alpha_beta(next_point);
+                wise_value+= ab1.first*ab2.second-ab2.first*ab1.second;
             }
+            return return_t::from_wise(wise_value,
+                    std::numeric_limits<calc_t>::epsilon()*
+                    std::max(max_alpha,calc_t(1))*
+                    std::max(max_beta,calc_t(1))*
+                    (calc_t)pl.number_vertices());
         }
     }
     

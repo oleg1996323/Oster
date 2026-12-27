@@ -274,27 +274,71 @@ namespace linalgebra{
                 "Must be LinearObject or LinearSubObject");
             static_assert(OBJECT::order()==2,"Only matrix supported");
             using value_t = typename OBJECT::value_t;
+            using raw_value_t = std::decay_t<value_t>;
             static_assert(std::is_scalar_v<value_t>?std::is_signed_v<value_t>:true,
                 "Scalar types must be signed");
             FromIntegerSequence::LinearObject<false,std::remove_const_t<typename OBJECT::value_t>,
             typename OBJECT::isequence_ranks> result(lo.to_object());
-            constexpr std::size_t last = result.ranks()[0];
-            for(std::size_t cur=1;cur<last;++cur){
-                auto current_row = result.element(cur);
-                auto& current_element = current_row.element(cur);
-                for(std::size_t to_change=cur+1;
-                    to_change<=result.ranks()[0];
-                    ++to_change)
-                {
-                    auto changed_row = result.element(to_change);
-                    auto& changed_element = changed_row.element(cur);
-                    if(std::abs(changed_element)<std::numeric_limits<value_t>::epsilon())
-                        continue;
-                    else{
-                        if(std::abs(current_element)<std::numeric_limits<value_t>::epsilon())
-                            current_row.assign_values(Sub()(current_row,changed_row));
-                        changed_row.assign_values(Sub()(changed_row,Multiply()(current_row,changed_element/current_element)));
+            constexpr std::size_t last_row = result.ranks()[0];
+            constexpr std::size_t last_col = result.ranks()[1];
+            if constexpr (std::is_floating_point_v<value_t>){
+                raw_value_t s = {};
+                for(std::size_t i = 0; i < lo.total(); ++i)
+                    s = std::max(s, std::abs(lo.data()[i]));
+                raw_value_t eps = s * static_cast<raw_value_t>([]<std::size_t... RANKS>(std::integer_sequence<std::size_t,RANKS...>){
+                    return std::max({1ul,RANKS...});}(typename std::decay_t<decltype(lo)>::isequence_ranks()))
+                    * std::numeric_limits<raw_value_t>::epsilon();
+                if(eps == 0)
+                    eps = std::numeric_limits<raw_value_t>::epsilon();
+                for(std::size_t cur=1,col=1;cur<=last_row && col<=last_col;++cur,++col){
+                    auto current_row = result.element(cur);
+                    auto& current_element = current_row.element(col);
+                    bool found = std::abs(current_element)>eps;
+                    for(std::size_t to_change=cur+1;
+                        to_change<=result.ranks()[0];
+                        ++to_change)
+                    {
+                        auto changed_row = result.element(to_change);
+                        auto& changed_element = changed_row.element(col);
+                        if(std::abs(changed_element)<eps){
+                            changed_element = {};
+                            continue;
+                        }
+                        else{
+                            if(std::abs(current_element)<eps){
+                                current_element = {};
+                                current_row.assign_values(Sub()(current_row,changed_row));
+                            }
+                            changed_row.assign_values(Sub()(changed_row,Multiply()(current_row,changed_element/current_element)));
+                            found = true;
+                        }
                     }
+                    if(!found)
+                        --cur;
+                }
+            }
+            else{
+                for(std::size_t cur=1,col=1;cur<=last_row && col<=last_col;++cur,++col){
+                    auto current_row = result.element(cur);
+                    auto& current_element = current_row.element(col);
+                    bool found = current_element!=raw_value_t{};
+                    for(std::size_t to_change=cur+1;
+                        to_change<=result.ranks()[0];
+                        ++to_change)
+                    {
+                        auto changed_row = result.element(to_change);
+                        auto& changed_element = changed_row.element(col);
+                        if(changed_element==raw_value_t{})
+                            continue;
+                        else{
+                            if(current_element==raw_value_t{})
+                                current_row.assign_values(Sub()(current_row,changed_row));
+                            changed_row.assign_values(Sub()(changed_row,Multiply()(current_row,changed_element/current_element)));
+                            found = true;
+                        }
+                    }
+                    if(!found)
+                        --cur;
                 }
             }
             return result;
@@ -308,46 +352,56 @@ namespace linalgebra{
         };
 
         template<typename OBJECT,Method M = Method::GAUSS>
-        constexpr long double operator()(const OBJECT& lo) const
-        {   
-            static_assert(isLinearObject<OBJECT>::value || isLinearSubObject<OBJECT>::value,
-                    "Must be LinearObject or LinearSubObject");
-            static_assert(OBJECT::order()==2,"Only matrix supported");
-            static_assert(OBJECT::ranks()[0]==OBJECT::ranks()[1],"Matrix must be square");
-            using value_t = typename OBJECT::value_t;
-            static_assert(std::is_scalar_v<value_t>?std::is_signed_v<value_t>:true,
-                "Scalar types must be signed");
-            if constexpr(OBJECT::ranks()[0]==2)
-                return lo.template element<1,1>()*lo.template element<2,2>()-
-                    lo.template element<1,2>()*lo.template element<2,1>();
-            else {
-                if constexpr (M==Method::MINOR){
-                    return [&]<std::size_t... IDS1>(std::index_sequence<IDS1...>){
-                        auto calc = [&]<std::size_t ID>(){
-                            using lso_t = decltype(std::declval<std::decay_t<decltype(lo)>>().template subobject<1,ID>());
-                            return lo.template element<1,ID>()*Determinant{}
-                                .template operator()<lso_t,GAUSS>(lo.template subobject<1,ID>());
-                        };
-                        return (((IDS1 % 2 ? -1.0L : 1.0L)*calc.template operator()<IDS1+1>())+...+0);
-                    }(std::make_index_sequence<OBJECT::ranks()[0]>());
-                }
-                else if constexpr (M==Method::GAUSS){
-                    auto triangular_matrix = GaussUpperTriangle()(lo);
-                    value_t determinant = 1;
-                    for(std::size_t i =1;i<=triangular_matrix.ranks()[0];++i){
-                        value_t diag_value = triangular_matrix[i][i];
-                        if(diag_value==0)
-                            return 0;
-                        else determinant*=diag_value;
-                    }
-                    return determinant;
-                }
-                else{
-                    static_assert(false,"undefined method");
-                }
-            }
+        constexpr long double operator()(const OBJECT& lo) const;
+
+        template<typename OBJECT>
+        constexpr long double gauss(const OBJECT& lo) const{
+            return this->template operator()<OBJECT,GAUSS>(lo);
+        }
+        template<typename OBJECT>
+        constexpr long double minor(const OBJECT& lo) const{
+            return this->template operator()<OBJECT,MINOR>(lo);
         }
     };
+
+    template<typename OBJECT,Determinant::Method M>
+    constexpr long double Determinant::operator()(const OBJECT& lo) const
+    {   
+        static_assert(isLinearObject<OBJECT>::value || isLinearSubObject<OBJECT>::value,
+                "Must be LinearObject or LinearSubObject");
+        static_assert(OBJECT::order()==2,"Only matrix supported");
+        static_assert(OBJECT::ranks()[0]==OBJECT::ranks()[1],"Matrix must be square");
+        using value_t = typename OBJECT::value_t;
+        static_assert(std::is_scalar_v<value_t>?std::is_signed_v<value_t>:true,
+            "Scalar types must be signed");
+        if constexpr(OBJECT::ranks()[0]==2)
+            return lo.template element<1,1>()*lo.template element<2,2>()-
+                lo.template element<1,2>()*lo.template element<2,1>();
+        else {
+            if constexpr (M==Method::MINOR){
+                return [&]<std::size_t... IDS1>(std::index_sequence<IDS1...>){
+                    auto calc = [&]<std::size_t ID>(){
+                        return lo.template element<1,ID>()*Determinant{}.gauss(lo.template subobject<1,ID>());
+                    };
+                    return (((IDS1 % 2 ? -1.0L : 1.0L)*calc.template operator()<IDS1+1>())+...+0);
+                }(std::make_index_sequence<OBJECT::ranks()[0]>());
+            }
+            else if constexpr (M==Method::GAUSS){
+                auto triangular_matrix = GaussUpperTriangle()(lo);
+                std::decay_t<value_t> determinant = 1;
+                for(std::size_t i =1;i<=triangular_matrix.ranks()[0];++i){
+                    std::decay_t<value_t> diag_value = triangular_matrix[i][i];
+                    if(diag_value==0)
+                        return 0;
+                    else determinant*=diag_value;
+                }
+                return determinant;
+            }
+            else{
+                static_assert(false,"undefined method");
+            }
+        }
+    }
 
     // struct Kernel:Strategy{
     //     template<typename OBJECT>

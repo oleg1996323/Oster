@@ -11,6 +11,7 @@
 #include "OsterLib/geometry/clip.h"
 #include "OsterLib/geometry/coplanar.h"
 #include "OsterLib/linalgebra/Strategy.h"
+#include "OsterLib/geometry/coplanar.h"
 
 
 namespace geometry{
@@ -99,35 +100,43 @@ namespace geometry{
         typename VALUE1_T,typename VALUE2_T,typename DOMAIN>
     std::vector<Intersection<DOMAIN,osterlib::Max<DIM1,DIM2>::value>> intersections(
         const BasicLine<DIM1,DOMAIN,VALUE1_T>& first,
-        const BasicLine<DIM2,DOMAIN,VALUE2_T>& second) noexcept
+        const BasicLine<DIM2,DOMAIN,VALUE2_T>& second)
     {
-        if(&first==&second)
+        using cmn_t = std::common_type_t<VALUE1_T,VALUE2_T>;
+        if(&first==&second || !exec<Coplanar>(first,second))
             return {};
-        using value_result_t = std::common_type_t<VALUE1_T,VALUE2_T>;
-        using max_prec_t = std::common_type_t<value_result_t,long double>;
-        max_prec_t X11,X12,X21,X22,Y11,Y12,Y21,Y22;
-        X11 = exec<Get,0>(first.first());
-        X12 = exec<Get,0>(first.second());
-        Y11 = exec<Get,1>(first.first());
-        Y12 = exec<Get,1>(first.second());
-        X21 = exec<Get,0>(second.first());
-        X22 = exec<Get,0>(second.second());
-        Y21 = exec<Get,1>(second.first());
-        Y22 = exec<Get,1>(second.second());
-        max_prec_t scale = std::max(std::abs(X12 - X11), std::abs(Y12 - Y11))
-            * std::max(std::abs(X22 - X21), std::abs(Y22 - Y21));
-        max_prec_t denominator = (Y22 - Y21) * (X12 - X11) - (X22 - X21) * (Y12 - Y11);
-        if (scale == 0.0 || std::abs(denominator) < 1e-12 * scale)
+        BasicStraight<osterlib::Max<DIM1,DIM2>::value,DOMAIN,VALUE1_T> straight1;
+        BasicStraight<osterlib::Max<DIM1,DIM2>::value,DOMAIN,VALUE2_T> straight2;
+        straight1.basis(linalgebra::Sub()(linalgebra::as_vector(first.second().data()),
+                                            linalgebra::as_vector(first.first().data())));
+        straight1.origin(linalgebra::as_vector(first.first().data()));
+        straight2.basis(linalgebra::Sub()(linalgebra::as_vector(second.second().data()),
+                                            linalgebra::as_vector(second.first().data())));
+        straight2.origin(linalgebra::as_vector(second.first().data()));
+        auto intersections = exec<Intersections,
+                        osterlib::Max<DIM1,DIM2>::value>(straight1,straight2);
+        using isections_t = std::decay_t<decltype(intersections)>;
+        if(intersections.empty())
             return {};
-        max_prec_t u_a = ((X22 - X21) * (Y11 - Y21) - (Y22 - Y21) * (X11 - X21)) / denominator;
-        return {Intersection<Euclid,2>(Point<Euclid,2>({X11+u_a*(X12-X11),Y11+u_a*(Y12 - Y11)}),0,0)};
+        else{
+            isections_t result;
+            for(uint64_t i=0;i<intersections.size();++i){
+                auto&& cur = std::move(intersections[i]);
+                cmn_t eps = std::numeric_limits<cmn_t>::epsilon();
+                if(cur.first_ratio()>=-eps &&
+                    cur.first_ratio()<=1+eps &&
+                    cur.second_ratio()>=-eps &&
+                    cur.second_ratio()<=1+eps)
+                    result.push_back(std::move(cur));
+            }
+            return result;
+        }
     }
 
     template<uint64_t DIMENSIONS,typename DOMAIN,typename VALUE_T = long double>
     VALUE_T length(const BasicLine<DIMENSIONS,DOMAIN,VALUE_T>& line){
         exec<Distance,DIMENSIONS>(line.first(),line.second());
     }
-
 
     template<typename VALUE1_T,typename VALUE2_T,typename DOMAIN>
     std::vector<BasicLine<

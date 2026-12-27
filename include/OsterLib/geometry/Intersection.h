@@ -4,38 +4,39 @@
 #include "Point.h"
 
 namespace geometry{
-    template<typename DOMAIN,uint64_t DIMENSIONS=2>
+    template<typename DOMAIN,uint64_t DIMENSIONS>
     class Intersection{
-        Point<DOMAIN,DIMENSIONS> point_;
         uint64_t id_1_;
         uint64_t id_2_;
+        long double first_ratio_{};
+        long double second_ratio_{};
+        Point<DOMAIN,DIMENSIONS> point_;
+
+        template<typename VALUE_T>
+        static long double line_intersection_ratio(const Point<DOMAIN,DIMENSIONS>& point
+                            ,const BasicLine<DIMENSIONS,DOMAIN,VALUE_T>& line) noexcept{
+            auto seg_beg = linalgebra::as_vector(line.first().data());
+            auto seg_end = linalgebra::as_vector(line.second().data());
+            auto seg_dir = linalgebra::Sub()(seg_end,seg_beg);
+            auto t = linalgebra::InnerProduct()(
+                linalgebra::Sub()(linalgebra::as_vector(point.data()),seg_beg),seg_dir)/
+                    linalgebra::InnerProduct()(seg_dir,seg_dir);
+            return t;
+        }
         public:
-        Intersection(Point<DOMAIN,DIMENSIONS> point,uint64_t id_1,uint64_t id_2):
-            point_(point),id_1_(id_1),id_2_(id_2){}
-        Intersection(const Intersection& other) noexcept:
-            point_(other.point_),
-            id_1_(other.id_1_),
-            id_2_(other.id_2_){}
-        Intersection(Intersection&& other) noexcept:
-            point_(other.point_),
-            id_1_(other.id_1_),
-            id_2_(other.id_2_){}
-        Intersection& operator=(const Intersection& other) noexcept{
-            if(this!=&other){
-                point_ = other.point_;
-                id_1_ = other.id_1_;
-                id_2_ = other.id_2_;
-            }
-            return *this;
-        }
-        Intersection& operator=(Intersection&& other) noexcept{
-            if(this!=&other){
-                point_ = other.point_;
-                id_1_ = other.id_1_;
-                id_2_ = other.id_2_;
-            }
-            return *this;
-        }
+        template<typename VAL1,typename VAL2>
+        Intersection(Point<DOMAIN,DIMENSIONS> point,
+                uint64_t id_1,uint64_t id_2,
+                const BasicLine<DIMENSIONS,DOMAIN,VAL1>& line1,
+                const BasicLine<DIMENSIONS,DOMAIN,VAL2>& line2) noexcept:
+            id_1_(id_1),id_2_(id_2),
+            first_ratio_(line_intersection_ratio(point,line1)),
+            second_ratio_(line_intersection_ratio(point,line2)),
+            point_(std::move(point)){}
+        Intersection(const Intersection& other) noexcept = default;
+        Intersection(Intersection&& other) noexcept = default;
+        Intersection& operator=(const Intersection& other) noexcept = default;
+        Intersection& operator=(Intersection&& other) noexcept = default;
         const Point<DOMAIN,DIMENSIONS>& point() const noexcept{
             return point_;
         }
@@ -51,18 +52,17 @@ namespace geometry{
         void second_elem_id(uint64_t val) noexcept{
             id_2_ = val;
         }
+        long double first_ratio() const noexcept{
+            return first_ratio_;
+        }
+        long double second_ratio() const noexcept{
+            return second_ratio_;
+        }
+        void first_ratio(long double val) noexcept{
+            first_ratio_ = val;
+        }
+        void second_ratio(long double val) noexcept{
+            second_ratio_ = val;
+        }
     };
-
-    //todo emplace to output after debugging
-    template<uint64_t DIMENSIONS,typename DOMAIN>
-    void print(const Intersection<DOMAIN,DIMENSIONS>& is){
-        std::cout<<"intersection: point";print(is.point());
-        std::cout<<"first ID: "<<is.first_elem_id()<<"; "<<"second ID: "<<is.second_elem_id()<<std::endl;
-    }
-
-    template<uint64_t DIMENSIONS,typename DOMAIN>
-    void print(const std::vector<Intersection<DOMAIN,DIMENSIONS>>& iss){
-        for(const Intersection<DOMAIN,DIMENSIONS>& is:iss)
-            print(is);
-    }
 }
