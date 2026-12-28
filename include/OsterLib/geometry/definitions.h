@@ -54,6 +54,17 @@ namespace geometry{
     struct defined_get_coordinate<D,P,
     std::void_t<decltype(get<D>(std::declval<const P&>()))>>:std::true_type{};
 
+    template<uint64_t DIMS,typename P,typename = std::void_t<>>
+    struct all_dims_get_coordinate_defined:std::false_type{};
+    
+    template<uint64_t DIMS,typename P>
+    struct all_dims_get_coordinate_defined<DIMS,P,
+        std::enable_if_t<[]<uint64_t... IS>(std::integer_sequence<uint64_t,IS...>){
+            return (defined_get_coordinate<IS,P>::value && ...);
+        }(std::make_integer_sequence<uint64_t,DIMS>()),std::void_t<>>>:std::true_type{};
+
+    
+
     template<typename POINT_T, uint64_t D = 0, uint64_t MAX = MAX_ALLOWABLE_DIMENSIONS>
     consteval uint64_t dimensions() noexcept {
         static_assert(D<=MAX,MAX_ALLOWABLE_DIMENSIONS_STR(MAX_ALLOWABLE_DIMENSIONS));

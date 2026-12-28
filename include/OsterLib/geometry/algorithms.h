@@ -126,7 +126,7 @@ namespace geometry{
         }
     }
 
-    template<uint64_t DIMENSIONS,typename DOMAIN,typename VALUE_T>
+    template<typename DOMAIN,uint64_t DIMENSIONS,typename VALUE_T>
     BasicPoint<DIMENSIONS,DOMAIN,VALUE_T> from_basis(
             const linalgebra::Vector<DIMENSIONS,false,VALUE_T>& basis) noexcept
     {

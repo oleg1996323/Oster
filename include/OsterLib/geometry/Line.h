@@ -102,19 +102,20 @@ namespace geometry{
         const BasicLine<DIM1,DOMAIN,VALUE1_T>& first,
         const BasicLine<DIM2,DOMAIN,VALUE2_T>& second)
     {
+        constexpr uint64_t dim_result = osterlib::Max<DIM1,DIM2>::value;
         using cmn_t = std::common_type_t<VALUE1_T,VALUE2_T>;
-        if(&first==&second || !exec<Coplanar>(first,second))
+        if(&first==&second || !exec<Coplanar,dim_result>(first,second))
             return {};
         BasicStraight<osterlib::Max<DIM1,DIM2>::value,DOMAIN,VALUE1_T> straight1;
         BasicStraight<osterlib::Max<DIM1,DIM2>::value,DOMAIN,VALUE2_T> straight2;
         straight1.basis(linalgebra::Sub()(linalgebra::as_vector(first.second().data()),
                                             linalgebra::as_vector(first.first().data())));
-        straight1.origin(linalgebra::as_vector(first.first().data()));
+        straight1.origin(first.first());
         straight2.basis(linalgebra::Sub()(linalgebra::as_vector(second.second().data()),
                                             linalgebra::as_vector(second.first().data())));
-        straight2.origin(linalgebra::as_vector(second.first().data()));
+        straight2.origin(second.first());
         auto intersections = exec<Intersections,
-                        osterlib::Max<DIM1,DIM2>::value>(straight1,straight2);
+                        dim_result>(straight1,straight2);
         using isections_t = std::decay_t<decltype(intersections)>;
         if(intersections.empty())
             return {};

@@ -553,6 +553,7 @@ namespace geometry{
             auto& second = pg.vertices()[(i+1)%pg.number_vertices()];
             if(geometry::intersects(first,second,
                 cut_line.first(),cut_line.second())){
+                //@todo
                 if(auto found = cut_line.intersection(Line(first.lon_,first.lat_,second.lon_,second.lat_));
                     found.has_value()){
                     Point<Euclid,DIMENSIONS> coord{found.value().first,found.value().second};

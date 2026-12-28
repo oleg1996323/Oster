@@ -33,6 +33,14 @@ namespace geometry{
             first_ratio_(line_intersection_ratio(point,line1)),
             second_ratio_(line_intersection_ratio(point,line2)),
             point_(std::move(point)){}
+        Intersection(Point<DOMAIN,DIMENSIONS> point,
+                uint64_t id_1,uint64_t id_2,
+                long double t1,
+                long double t2) noexcept:
+            id_1_(id_1),id_2_(id_2),
+            first_ratio_(t1),
+            second_ratio_(t2),
+            point_(std::move(point)){}
         Intersection(const Intersection& other) noexcept = default;
         Intersection(Intersection&& other) noexcept = default;
         Intersection& operator=(const Intersection& other) noexcept = default;

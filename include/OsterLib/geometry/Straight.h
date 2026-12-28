@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 #include "OsterLib/geometry/BasicGeometry.h"
-#include "OsterLib/linalgebra/LinearObject.h"
+#include "OsterLib/linalgebra/Strategy.h"
 #include "OsterLib/geometry/Point.h"
 
 namespace geometry{
@@ -71,7 +71,8 @@ namespace geometry{
         using value_result_t = std::common_type_t<VALUE1_T,VALUE2_T>;
         using max_prec_t = std::common_type_t<value_result_t,long double>;
         
-        auto r = linalgebra::Sub()(straight2.origin(),straight1.origin());
+        auto r = linalgebra::Sub()(linalgebra::as_vector(straight2.origin().data()),
+                                    linalgebra::as_vector(straight1.origin().data()));
         auto d1_2 = linalgebra::InnerProduct()(straight1.basis(),
                                                 straight1.basis());
         auto d2_2 = linalgebra::InnerProduct()(straight2.basis(),
@@ -86,11 +87,12 @@ namespace geometry{
                     d1_2 * d2_2)
             return {};
         else{
-            auto t1 = (dr1*d2_2-dr2*d1_d2)/div;
-            auto t2 = (dr1*d1_d2-dr2*d1_2)/div;
+            max_prec_t t1 = (dr1*d2_2-dr2*d1_d2)/div;
+            max_prec_t t2 = (dr1*d1_d2-dr2*d1_2)/div;
             std::vector<Intersection<DOMAIN,DIM>> result;
-            auto point = linalgebra::Sum()
-                        (linalgebra::Multiply()(straight1.basis(),t1),straight1.origin());
+            auto vector_point = linalgebra::Sum()
+                        (linalgebra::Multiply()(straight1.basis(),t1),linalgebra::as_vector(straight1.origin().data()));
+            BasicPoint<DIM,DOMAIN> point(std::move(vector_point));
             result.emplace_back(Intersection(point,0,0,t1,t2));
             // @todo
             // if constexpr(std::is_same_v<DOMAIN,Riemannian>){

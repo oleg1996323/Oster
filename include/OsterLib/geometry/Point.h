@@ -7,6 +7,7 @@
 #include "OsterLib/geometry/output.h"
 #include "OsterLib/geometry/get.h"
 #include "OsterLib/geometry/set.h"
+#include "OsterLib/linalgebra/LinearObject.h"
 
 namespace geometry{
     template<typename DOMAIN, typename... Ts>
@@ -21,6 +22,10 @@ namespace geometry{
         
         template<typename DOM, typename... Ts>
         friend auto make_point(Ts&&... ts);
+        constexpr BasicPoint(VALUE_T* v){
+            for (std::size_t i = 0; i < DIMENSIONS; ++i)
+                data_[i] = v[i];
+        }
         public:
         BasicPoint() = default;
         template<typename First, typename... Rest,
@@ -36,18 +41,32 @@ namespace geometry{
             for (std::size_t i = 0; i < N; ++i)
                 data_[i] = static_cast<VALUE_T>(arr[i]);
         }
+        template<typename ARR_VT>
+        BasicPoint(const std::array<ARR_VT,DIMENSIONS>& arr){
+            for(uint64_t i=0;i<DIMENSIONS;++i)
+                data_[i]=arr.data()[i];
+        }
+        template<typename ARR_VT>
+        BasicPoint(std::array<ARR_VT,DIMENSIONS>&& arr){
+            data_=std::move(arr);
+        }
         BasicPoint(const BasicPoint& other)
         {
             [this,&other]<uint64_t... Is>(std::index_sequence<Is...> is){
                 ((data_[Is]=other.data_[Is]),...);
             }(std::make_index_sequence<BasicGeometry<false,DIMENSIONS,DOMAIN>::dimensions()>());
         }
+        template<bool VIEW,std::enable_if_t<VIEW,int> = 0>
+        constexpr BasicPoint(const linalgebra::Vector<DIMENSIONS,VIEW,std::remove_const_t<VALUE_T>>& vector):
+            BasicPoint<DIMENSIONS,DOMAIN,VALUE_T>(vector.data()){}
+        template<bool VIEW,std::enable_if_t<!VIEW,int> = 0>
+        constexpr BasicPoint(linalgebra::Vector<DIMENSIONS,VIEW,std::remove_const_t<VALUE_T>> vector):
+            BasicPoint<DIMENSIONS,DOMAIN,VALUE_T>(std::move(vector.array())){}
         template<typename P,
-                typename = std::void_t<
-                    decltype(exec<Get, 0>(std::declval<const P&>()))>,
-                typename = std::enable_if_t<
+                std::enable_if_t<
+                    all_dims_get_coordinate_defined<DIMENSIONS,P>::value &&
                     !std::is_same_v<P, BasicPoint> &&
-                    !std::is_same_v<P, BasicPointRef<DIMENSIONS, DOMAIN,VALUE_T>>>>
+                    !std::is_same_v<P, BasicPointRef<DIMENSIONS, DOMAIN,VALUE_T>>,int> = 0>
         BasicPoint(const P& point)
         {
             [this,&point]<uint64_t... Is>(std::index_sequence<Is...>) {
@@ -59,7 +78,12 @@ namespace geometry{
             if(this!=&other)
                 data_.swap(other.data_);
         }
-        
+        template<bool VIEW,typename VECTOR_VT>
+        BasicPoint& operator=(const linalgebra::Vector<DIMENSIONS,VIEW,VECTOR_VT>& vector){
+            for(uint64_t i=0;i<DIMENSIONS;++i)
+                data_[i]=vector.data()[i];
+            return *this;
+        }
         BasicPoint& operator=(const BasicPoint& other){
             if(this!=&other){
                 [this,&other]<uint64_t... Is>(std::index_sequence<Is...> is){

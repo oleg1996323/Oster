@@ -435,7 +435,7 @@ namespace geometry{
         const BasicPolyline<DIM2,DOMAIN,VALUE2_T>& pl2)
     {
         using value_result_t = std::common_type_t<VALUE1_T,VALUE2_T>;
-        using dim_result = osterlib::Max<DIM1,DIM2>::value;
+        constexpr uint64_t dim_result = osterlib::Max<DIM1,DIM2>::value;
         using max_prec_t = std::common_type_t<value_result_t,long double>;
         std::vector<Intersection<DOMAIN,dim_result>> result;
         if(pl2.vertices().empty() || pl1.vertices().empty())

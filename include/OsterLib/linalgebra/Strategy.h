@@ -6,20 +6,19 @@ namespace linalgebra{
     struct Strategy{};
 
     struct Sum:Strategy{
-        template<typename LO1,typename LO2,
-            typename FUNCTOR_ACCESS>
+        template<typename LO1,typename LO2>
         auto operator()(const LO1& lo1,
                 const LO2& lo2) const{
             // static_assert(osterlib::ConstexprAccess<LO1,Order>()=osterlib::ConstexprAccess<LO2,Order>());
-            using value_t1 = typename LO1::value_type;
-            using value_t2 = typename LO2::value_type;
+            using value_t1 = typename LO1::value_t;
+            using value_t2 = typename LO2::value_t;
             using result_t = FromIntegerSequence::LinearObject<
                         false,
                         std::common_type_t<value_t1,value_t2>,
                         typename LO1::isequence_ranks>;
             result_t result = {};
             for(std::size_t i=0;i<LO1::total();++i)
-                result.array()[i]=lo1.array()[i]+lo2.array()[i];
+                result.data()[i]=lo1.data()[i]+lo2.data()[i];
             return result;
         }
     };
